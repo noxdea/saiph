@@ -129,7 +129,8 @@ on Windows; AppContainer tokens must be selected at process creation.
 - Backend probes run in disposable children because Unix restrictions cannot be
   relaxed.
 - Linux blocks signal delivery to host processes in addition to ptrace and
-  cross-process memory access.
+  cross-process memory access, and denies `io_uring`, whose operations bypass
+  system call filters.
 - AppContainer profiles, native handles, pipes, and Landlock descriptors are
   closed on both success and failure.
 

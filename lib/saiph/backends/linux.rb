@@ -44,6 +44,7 @@ module Saiph
 
       BPF_LD_W_ABS = 0x20
       BPF_JMP_JEQ_K = 0x15
+      BPF_JMP_JGE_K = 0x35
       BPF_JMP_JSET_K = 0x45
       BPF_RET_K = 0x06
       SECCOMP_RET_KILL_PROCESS = 0x80000000
@@ -51,6 +52,9 @@ module Saiph
       SECCOMP_RET_ALLOW = 0x7fff0000
       EPERM = 1
       CLONE_THREAD = 0x00010000
+      X32_SYSCALLS = 0x40000000
+      # io_uring performs file and socket operations that no filter sees. The numbers are the same everywhere.
+      IO_URING = [425, 426, 427].freeze
 
       SYSTEM_READ_PATHS = ["/lib", "/lib64", "/usr/lib", "/etc/ld.so.cache", RbConfig::CONFIG["prefix"]].freeze
       AUDIT_ARCH = {"x86_64" => 0xc000003e, "aarch64" => 0xc00000b7, "arm64" => 0xc00000b7}.freeze
@@ -167,7 +171,9 @@ module Saiph
           swapon swapoff mount umount2 pivot_root setns unshare keyctl add_key request_key process_vm_readv
           process_vm_writev open_by_handle_at kill tkill tgkill rt_sigqueueinfo rt_tgsigqueueinfo pidfd_send_signal]
         denied.concat(%i[socket socketpair bind listen accept accept4 connect sendto recvfrom sendmsg recvmsg recvmmsg sendmmsg]) unless policy.network
-        filters = [[BPF_LD_W_ABS, 0, 0, 4], [BPF_JMP_JEQ_K, 1, 0, audit_arch], [BPF_RET_K, 0, 0, SECCOMP_RET_KILL_PROCESS], [BPF_LD_W_ABS, 0, 0, 0]]
+        filters = [[BPF_LD_W_ABS, 0, 0, 4], [BPF_JMP_JEQ_K, 1, 0, audit_arch], [BPF_RET_K, 0, 0, SECCOMP_RET_KILL_PROCESS], [BPF_LD_W_ABS, 0, 0, 0],
+          # x86-64 kernels can offer every call a second time, under x32 numbers that the list below lacks.
+          [BPF_JMP_JGE_K, 0, 1, X32_SYSCALLS], [BPF_RET_K, 0, 0, SECCOMP_RET_ERRNO | EPERM]]
         unless policy.exec
           if calls[:clone]
             filters.concat([[BPF_JMP_JEQ_K, 0, 4, calls[:clone]], [BPF_LD_W_ABS, 0, 0, 16],
@@ -175,7 +181,7 @@ module Saiph
           end
           denied.concat(%i[fork vfork clone3])
         end
-        denied.filter_map { |name| calls[name] }.uniq.each do |number|
+        (denied.filter_map { |name| calls[name] }.uniq + IO_URING).each do |number|
           filters << [BPF_JMP_JEQ_K, 0, 1, number]
           filters << [BPF_RET_K, 0, 0, SECCOMP_RET_ERRNO | EPERM]
         end

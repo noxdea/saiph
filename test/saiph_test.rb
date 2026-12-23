@@ -189,6 +189,16 @@ class SaiphTest < Minitest::Test
     assert_predicate sandbox_exit(code, policy), :success?
   end
 
+  def test_linux_calls_that_bypass_the_filter_are_denied
+    skip("Linux system calls") unless Saiph.backend == :seccomp
+    # io_uring_setup, io_uring_enter, io_uring_register, and socket under its x32 number.
+    [425, 426, 427, 0x40000000 + 41].each do |number|
+      code = "begin; syscall(#{number}, 2, 1, 0, 0, 0, 0); exit!(1); rescue Errno::EPERM; exit!(0); rescue SystemCallError; exit!(2); end"
+
+      assert_predicate sandbox_exit(code, policy(network: true, exec: true)), :success?, "system call #{number}"
+    end
+  end
+
   def test_child_process_creation_is_denied
     code = 'exit!(system(RbConfig.ruby, "-e", "exit!(0)") ? 1 : 0)'
 

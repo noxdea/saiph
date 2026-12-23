@@ -4,6 +4,7 @@
 
 - Security: Apply the child's environment only after the sandbox. An allowed `RUBYOPT`, `RUBYLIB`, or loader variable could run code in the unrestricted launcher.
 - Security: On macOS, omit a rule when none of its paths exist. A write path that vanished before launch, or `apply!` with `exec: true` and no read paths, allowed the operation everywhere.
+- Security: On Linux, deny `io_uring` and the x32 numbers of system calls. Both could reach operations that the filter denies, such as connecting to a UNIX socket without `network: true`.
 - Launch an executable whose path contains spaces or shell metacharacters, and accept non-ASCII paths and arguments without a UTF-8 locale.
 - Add `Saiph.unavailable_reason` to explain why no backend is available.
 
