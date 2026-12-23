@@ -50,7 +50,7 @@ module Saiph
           lines << rule("process-exec", policy.read_paths)
           lines << "(allow process-fork)"
         end
-        lines.join("\n")
+        lines.compact.join("\n")
       end
 
       def rule(operation, paths)
@@ -59,7 +59,8 @@ module Saiph
 
           "(#{File.directory?(path) ? 'subpath' : 'literal'} #{quote(path)})"
         end
-        "(allow #{operation} #{filters.join(' ')})"
+        # Seatbelt reads a rule without filters as "allow everywhere", so no surviving path means no rule.
+        "(allow #{operation} #{filters.join(' ')})" unless filters.empty?
       end
 
       def quote(value) = JSON.generate(value)
