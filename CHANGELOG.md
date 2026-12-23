@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 - 2026-12-24
 
 - Security: Apply the child's environment only after the sandbox. An allowed `RUBYOPT`, `RUBYLIB`, or loader variable could run code in the unrestricted launcher.
 - Security: On macOS, omit a rule when none of its paths exist. A write path that vanished before launch, or `apply!` with `exec: true` and no read paths, allowed the operation everywhere.
