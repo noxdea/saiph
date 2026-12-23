@@ -51,7 +51,7 @@ Saiph supports Ruby 3.1 and later.
 require "saiph"
 
 unless Saiph.available?
-  warn "OS sandbox unavailable"
+  warn "OS sandbox unavailable: #{Saiph.unavailable_reason}"
   return
 end
 
@@ -110,6 +110,10 @@ Linux reports unavailable unless namespaces, Landlock, and seccomp all work in
 the current environment. This is common in restricted CI containers and is an
 expected reason to skip integration tests.
 
+`Saiph.unavailable_reason` repeats the probe and returns what stopped it, or
+`nil` when the sandbox works. Use it in logs and bug reports, not in program
+logic.
+
 Windows 0.1 supports a no-filesystem-grant, no-network policy. Non-empty path
 grants and `network: true` raise `Saiph::Unsupported` because safely changing
 host ACLs requires application-owned provisioning. `apply!` is also unsupported
@@ -118,7 +122,9 @@ on Windows; AppContainer tokens must be selected at process creation.
 ## Security and cleanup
 
 - Paths are resolved before launch, so a symlink cannot retarget an allowance.
-- The child environment is rebuilt from its allowlist.
+- The child environment is rebuilt from its allowlist. It reaches the child only
+  after the restrictions apply, so `RUBYOPT` or `LD_PRELOAD` cannot run code in
+  the launcher.
 - Policy transfer uses a private inherited pipe, not a temporary file.
 - Backend probes run in disposable children because Unix restrictions cannot be
   relaxed.

@@ -32,6 +32,84 @@ class SaiphTest < Minitest::Test
     assert_raises(Saiph::Unsupported) { Saiph.spawn([RbConfig.ruby, "-e", "exit"], policy: policy) }
   end
 
+  def test_unavailable_reason_matches_availability
+    if Saiph.available?
+      assert_nil Saiph.unavailable_reason
+    else
+      refute_empty Saiph.unavailable_reason
+    end
+  end
+
+  def test_backend_loaded_early_is_still_selected
+    file = {seatbelt: "macos", seccomp: "linux", appcontainer: "windows"}[Saiph.backend]
+    skip("native sandbox unavailable") unless file
+
+    assert system(RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-rsaiph", "-rsaiph/backends/#{file}", "-e",
+      "exit!(Saiph.available? ? 0 : 1)")
+  end
+
+  # Runs even without a sandbox. The launcher must not execute this code whether or not the setup succeeds.
+  def test_child_environment_does_not_run_code_in_the_launcher
+    skip("no backend on this platform") unless Saiph.send(:platform)
+
+    Dir.mktmpdir do |directory|
+      root = File.realpath(directory)
+      {"RUBYOPT" => "-r#{root}/json.rb", "RUBYLIB" => root}.each do |name, value|
+        marker = File.join(root, "marker-#{name}")
+        File.write(File.join(root, "json.rb"), "begin; File.write(#{marker.dump}, ''); rescue SystemCallError; end")
+        pid = Saiph::Backends::Spawn.call(Saiph.send(:platform), [RbConfig.ruby, "-e", "exit!(0)"],
+          policy: policy(env: [name]), env: {name => value}, out: File::NULL, err: File::NULL)
+        wait_for(pid)
+
+        refute_path_exists marker
+      end
+    end
+  end
+
+  def test_child_receives_its_environment_values_unchanged
+    code = 'exit!(ENV["VISIBLE"].b == "\xFFa\nb".b && ENV["EMPTY"] == "" && !ENV.key?("UNSET") ? 0 : 1)'
+    selected = policy(env: ["VISIBLE", "EMPTY", "UNSET"])
+    value = Gem.win_platform? ? skip("Windows environment values are Unicode") : "\xFFa\nb"
+
+    assert_predicate sandbox_exit(code, selected, env: {"VISIBLE" => value, "EMPTY" => "", "UNSET" => nil}), :success?
+  end
+
+  def test_macos_profile_never_emits_a_rule_without_a_path
+    require "saiph/backends/macos"
+    gone = File.join(Dir.tmpdir, "saiph-path-that-does-not-exist")
+    selected = policy(read_paths: [gone], write_paths: [gone], exec: true)
+
+    [nil, [RbConfig.ruby]].each do |command|
+      profile = Saiph::Backends::MacOS.build_profile(selected, command)
+      refute_match(/\(allow (?:file-\S+|process-exec)\s*\)/, profile)
+      refute_includes profile, "file-write"
+    end
+  end
+
+  def test_starts_an_executable_with_spaces_in_its_path
+    skip("uses a POSIX executable") if Gem.win_platform?
+    skip("native sandbox unavailable") unless Saiph.available?
+
+    program = ["/usr/bin/true", "/bin/true"].find { |path| File.executable?(path) } or skip("no true executable")
+    Dir.mktmpdir do |directory|
+      path = File.join(File.realpath(directory), "my tool; exit 3")
+      FileUtils.cp(program, path)
+      assert_predicate wait_for(Saiph.spawn([path], policy: policy, err: File::NULL)), :success?
+      assert_predicate wait_for(Saiph.spawn(path, policy: policy, err: File::NULL)), :success?
+    end
+  end
+
+  def test_reads_a_declared_non_ascii_path
+    skip("AppContainer path grants are deliberately unavailable") if Saiph.backend == :appcontainer
+
+    Dir.mktmpdir do |directory|
+      path = File.join(File.realpath(directory), "日本.txt")
+      File.write(path, "visible")
+
+      assert_predicate sandbox_exit('exit!(File.read(ARGV.fetch(0)) == "visible" ? 0 : 1)', policy(read_paths: [path]), path), :success?
+    end
+  end
+
   def test_child_starts_inside_sandbox
     assert_predicate sandbox_exit("exit!(0)"), :success?
   end

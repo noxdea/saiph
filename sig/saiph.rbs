@@ -20,6 +20,7 @@ module Saiph
 
   def self.available?: () -> bool
   def self.backend: () -> (:seatbelt | :seccomp | :appcontainer)?
+  def self.unavailable_reason: () -> String?
   def self.spawn: (String | Array[String] command, policy: Policy, **untyped options) -> Integer
   def self.apply!: (Policy policy) -> bool
 end

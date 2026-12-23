@@ -45,6 +45,31 @@ module Saiph
     def available? = !!(platform && platform.available?)
     def backend = available? ? platform.name : nil
 
+    # Explain a false #available? for logs and bug reports. Do not branch on the text.
+    def unavailable_reason
+      return if available?
+      return "#{RUBY_PLATFORM} has no sandbox backend" unless platform
+      return "the #{platform.name} probe failed" unless Process.respond_to?(:fork)
+
+      reader, writer = IO.pipe
+      pid = Process.fork do
+        reader.close
+        STDERR.reopen(writer)
+        command = [File.realpath(RbConfig.ruby), "-e", "exit!(0)"]
+        platform.apply!(Policy.new([], [], false, false, []), command: command)
+        exec({}, *command, unsetenv_others: true)
+      rescue Exception => error
+        STDERR.write("#{error.class}: #{error.message}")
+        exit!(1)
+      end
+      writer.close
+      detail = reader.read(4_096).to_s.scrub.strip
+      reader.close
+      status = Process.wait2(pid).last
+      outcome = status.signaled? ? "was killed by SIG#{Signal.signame(status.termsig)}" : "exited with #{status.exitstatus}"
+      ["the #{platform.name} probe #{outcome}", detail].reject(&:empty?).join(": ")
+    end
+
     def spawn(command, policy:, **spawn_options)
       normalized = normalize_policy(policy)
       executable = resolve_command(command)
@@ -62,9 +87,9 @@ module Saiph
 
     def platform
       @platform ||= case RUBY_PLATFORM
-      when /darwin/ then require_relative("saiph/backends/macos") && Backends::MacOS
-      when /linux/ then require_relative("saiph/backends/linux") && Backends::Linux
-      when /mswin|mingw/ then require_relative("saiph/backends/windows") && Backends::Windows
+      when /darwin/ then require_relative("saiph/backends/macos"); Backends::MacOS
+      when /linux/ then require_relative("saiph/backends/linux"); Backends::Linux
+      when /mswin|mingw/ then require_relative("saiph/backends/windows"); Backends::Windows
       else false
       end
       @platform || nil
