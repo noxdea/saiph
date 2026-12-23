@@ -51,6 +51,7 @@ class SaiphTest < Minitest::Test
   # Runs even without a sandbox. The launcher must not execute this code whether or not the setup succeeds.
   def test_child_environment_does_not_run_code_in_the_launcher
     skip("no backend on this platform") unless Saiph.send(:platform)
+    skip("Process.spawn cannot pass descriptor 3 on Windows, so no launcher starts") if Gem.win_platform?
 
     Dir.mktmpdir do |directory|
       root = File.realpath(directory)
