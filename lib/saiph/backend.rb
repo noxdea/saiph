@@ -13,13 +13,15 @@ module Saiph
         denied = overrides.keys - policy.env
         raise ArgumentError, "environment variable is not allowed: #{denied.first}" unless denied.empty?
 
-        environment = policy.env.to_h { |name| [name, overrides.fetch(name, ENV[name])] }
+        environment = policy.env.to_h { |name| [name, overrides.fetch(name, ENV[name])] }.compact
         reader, writer = IO.pipe
         fd = 3
-        environment["SAIPH_PAYLOAD_FD"] = fd.to_s
-        environment["SAIPH_BACKEND"] = backend.name.to_s
+        # Variables such as RUBYOPT or LD_PRELOAD can run code in the launcher, which is not restricted yet.
+        # The launcher therefore receives the child's environment as data.
+        launcher_environment = {"SAIPH_PAYLOAD_FD" => fd.to_s, "SAIPH_BACKEND" => backend.name.to_s}
         payload = JSON.generate(
           "command" => command,
+          "environment" => environment.transform_values { |value| [value].pack("m0") },
           "policy" => {
             "read_paths" => policy.read_paths,
             "write_paths" => policy.write_paths,
@@ -29,7 +31,7 @@ module Saiph
           }
         )
         redirects = options.merge(fd => reader, close_others: true, unsetenv_others: true)
-        pid = Process.spawn(environment, RbConfig.ruby, "-I", File.expand_path("..", __dir__), "-rsaiph/runner", "-e", "Saiph::Runner.run", redirects)
+        pid = Process.spawn(launcher_environment, RbConfig.ruby, "-I", File.expand_path("..", __dir__), "-rsaiph/runner", "-e", "Saiph::Runner.run", redirects)
         reader.close
         writer.write(payload)
         writer.close
