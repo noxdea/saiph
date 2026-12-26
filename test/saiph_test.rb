@@ -217,6 +217,14 @@ class SaiphTest < Minitest::Test
     end
   end
 
+  def test_child_can_run_threads
+    assert_predicate sandbox_exit("exit!(Thread.new { 1 }.value == 1 ? 0 : 1)"), :success?
+  end
+
+  def test_child_that_ends_normally_does_not_hang
+    assert_predicate sandbox_exit("1"), :success?
+  end
+
   def test_child_process_creation_is_denied
     code = 'exit!(system(RbConfig.ruby, "-e", "exit!(0)") ? 1 : 0)'
 
