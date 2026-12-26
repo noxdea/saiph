@@ -94,8 +94,8 @@ executable name; Saiph never invokes a shell.
 
 The launcher and system dynamic libraries need a small implicit read-only
 runtime allowance. On Unix this covers the selected executable, the active
-Ruby installation, and system library directories. It does not include the
-home directory or temporary directories.
+Ruby installation, system library directories, and devices such as `/dev/null`.
+It does not include the home directory or temporary directories.
 
 `Saiph.apply!(policy)` restricts the current process and is irreversible. Use
 `spawn` unless the current process was created solely to become a sandbox. On

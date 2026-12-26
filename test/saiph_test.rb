@@ -91,7 +91,8 @@ class SaiphTest < Minitest::Test
     [nil, [RbConfig.ruby]].each do |command|
       profile = Saiph::Backends::MacOS.build_profile(selected, command)
       refute_match(/\(allow (?:file-\S+|process-exec)\s*\)/, profile)
-      refute_includes profile, "file-write"
+      refute_includes profile, gone
+      assert_equal ['(allow file-write* (literal "/dev/null") (literal "/dev/zero"))'], profile.lines(chomp: true).grep(/file-write/)
     end
   end
 
@@ -252,6 +253,25 @@ class SaiphTest < Minitest::Test
     assert_predicate sandbox_exit(code, policy(read_paths: [shell], exec: true), shell), :success?
     refute_predicate sandbox_exit(code, policy(exec: true), shell), :success?
     refute_predicate sandbox_exit(code, policy(read_paths: [shell]), shell), :success?
+  end
+
+  def test_harmless_devices_are_available
+    skip("Windows has no device files") if Gem.win_platform?
+    code = <<~RUBY
+      File.write("/dev/null", "x")
+      File.open("/dev/null", "r+") { |file| file.read.empty? or exit!(2) }
+      exit!(File.binread("/dev/urandom", 4).bytesize == 4 ? 0 : 1)
+    RUBY
+
+    assert_predicate sandbox_exit(code), :success?
+    refute_predicate sandbox_exit("Dir.children('/dev'); exit!(0)"), :success?
+  end
+
+  def test_shell_can_be_the_command
+    skip("POSIX shell") if Gem.win_platform?
+    skip("native sandbox unavailable") unless Saiph.available?
+
+    assert_predicate wait_for(Saiph.spawn(["/bin/sh", "-c", "exit 0"], policy: policy)), :success?
   end
 
   def test_network_can_be_declared

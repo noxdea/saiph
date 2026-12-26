@@ -2,6 +2,10 @@
 
 module Saiph
   module Backends
+    # Devices that hold nothing of the host. Most programs expect to open them.
+    READ_DEVICES = %w[/dev/null /dev/zero /dev/random /dev/urandom].freeze
+    WRITE_DEVICES = %w[/dev/null /dev/zero].freeze
+
     # What a child with network access reads to look up names and to check certificates.
     module Network
       FILES = %w[

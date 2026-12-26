@@ -13,6 +13,8 @@ module Saiph
       LIBRARIES = ["/usr/lib/libsandbox.1.dylib", "/usr/lib/libSystem.B.dylib"].freeze
       BASE_READ_PATHS = ["/System", "/usr/lib", "/private/var/db/dyld", RbConfig::CONFIG["prefix"]].compact.freeze
 
+      SHELL_LINK = "/private/var/select/sh"
+
       # Symbolic links into /private, on the way to a path as the caller wrote it.
       ROOT_LINKS = ["/etc", "/tmp", "/var"].freeze
       MACH_O_64 = 0xfeedfacf
@@ -45,15 +47,20 @@ module Saiph
 
       def build_profile(policy, command = nil)
         network = policy.network ? Network.read_paths : []
-        reads = (BASE_READ_PATHS + linked_libraries + network + policy.read_paths + policy.write_paths + Array(command&.first)).uniq
+        started = Array(command&.first)
+        # /bin/sh replaces itself with the shell that this link names.
+        started << File.realpath(SHELL_LINK) if started == ["/bin/sh"] && File.exist?(SHELL_LINK)
+        programs = started + (policy.exec ? policy.read_paths : [])
+        reads = (BASE_READ_PATHS + READ_DEVICES + [SHELL_LINK] + linked_libraries + libraries_of(programs) + network +
+          policy.read_paths + policy.write_paths + programs).uniq
         lines = ["(version 1)", "(deny default)", "(allow sysctl-read)", "(allow process-info*)"]
         lines << rule("file-read*", reads)
         # dyld reads the root directory, and resolving a path looks at every directory above it.
         lines << '(allow file-read-data (literal "/"))'
         lines << "(allow file-read-metadata #{parents(reads).map { |path| "(literal #{quote(path)})" }.join(" ")})"
-        lines << rule("file-write*", policy.write_paths) unless policy.write_paths.empty?
+        lines << rule("file-write*", WRITE_DEVICES + policy.write_paths)
         lines << "(allow network*)" if policy.network
-        lines << "(allow process-exec (literal #{quote(command.first)}))" if command
+        lines << rule("process-exec", started)
         if policy.exec
           lines << rule("process-exec", policy.read_paths)
           lines << "(allow process-fork)"
@@ -67,14 +74,17 @@ module Saiph
       def linked_libraries
         @linked_libraries ||= begin
           config = RbConfig::CONFIG
-          files = [RbConfig.ruby, File.join(config["libdir"], config["LIBRUBY_SO"].to_s), *Dir[File.join(config["rubyarchdir"], "{,*/,*/*/}*.bundle")]]
-          found = []
-          until (names = files.flat_map { |file| dependencies(file) }.uniq - found).empty?
-            found += names
-            files = names
-          end
-          found.flat_map { |name| [name, File.realpath(name)] }.uniq.freeze
+          libraries_of([RbConfig.ruby, File.join(config["libdir"], config["LIBRUBY_SO"].to_s), *Dir[File.join(config["rubyarchdir"], "{,*/,*/*/}*.bundle")]])
         end
+      end
+
+      def libraries_of(files)
+        found = []
+        until (names = files.flat_map { |file| dependencies(file) }.uniq - found).empty?
+          found += names
+          files = names
+        end
+        found.flat_map { |name| [name, File.realpath(name)] }.uniq.freeze
       end
 
       # The libraries that a 64-bit Mach-O file loads from outside the paths that are always readable.
