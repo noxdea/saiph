@@ -142,6 +142,7 @@ module Saiph
         begin
           rules = {}
           SYSTEM_READ_PATHS.each { |path| merge_rule(rules, path, read_rights(path) | FS_EXECUTE) }
+          Network.read_paths.each { |path| merge_rule(rules, path, read_rights(path)) } if policy.network
           policy.read_paths.each { |path| merge_rule(rules, path, read_rights(path)) }
           policy.write_paths.each { |path| merge_rule(rules, path, read_rights(path) | write_rights(path, abi)) }
           policy.read_paths.each { |path| merge_rule(rules, path, FS_EXECUTE) } if policy.exec

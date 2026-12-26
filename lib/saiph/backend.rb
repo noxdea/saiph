@@ -2,6 +2,29 @@
 
 module Saiph
   module Backends
+    # What a child with network access reads to look up names and to check certificates.
+    module Network
+      FILES = %w[
+        /etc/hosts /etc/resolv.conf /etc/nsswitch.conf /etc/host.conf /etc/gai.conf /etc/services /etc/protocols
+        /etc/ssl/openssl.cnf /etc/ssl/cert.pem /etc/ssl/certs /usr/share/ca-certificates /etc/pki/tls/certs /etc/pki/ca-trust/extracted
+      ].freeze
+
+      module_function
+
+      def read_paths
+        # A link in a linked directory, such as /etc/resolv.conf on macOS, has a third name.
+        (FILES + certificates).select { |path| File.exist?(path) }
+          .flat_map { |path| [path, File.join(File.realpath(File.dirname(path)), File.basename(path)), File.realpath(path)] }.uniq
+      end
+
+      def certificates
+        require "openssl"
+        [OpenSSL::X509::DEFAULT_CERT_FILE, OpenSSL::X509::DEFAULT_CERT_DIR]
+      rescue LoadError
+        []
+      end
+    end
+
     module Spawn
       module_function
 

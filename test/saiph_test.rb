@@ -261,6 +261,28 @@ class SaiphTest < Minitest::Test
     assert_predicate sandbox_exit(code, policy(network: true)), :success?
   end
 
+  def test_network_access_includes_name_lookup_and_certificates
+    skip("AppContainer network grants are deliberately unavailable") if Saiph.backend == :appcontainer
+    code = <<~RUBY
+      require "openssl"
+      require "resolv"
+      File.read("/etc/hosts")
+      Resolv::DNS::Config.default_config_hash.fetch(:nameserver).empty? and exit!(2)
+      OpenSSL::X509::Store.new.set_default_paths
+      ARGV.each { |path| File.read(path) }
+      exit!(0)
+    RUBY
+    certificates = [OpenSSL::X509::DEFAULT_CERT_FILE].select { |path| File.file?(path) }
+
+    assert_predicate sandbox_exit(code, policy(network: true), *certificates), :success?
+    refute_predicate sandbox_exit('File.read("/etc/hosts")'), :success?
+  end
+
+  def test_child_can_load_the_extensions_of_ruby
+    skip("AppContainer limits which libraries load") if Saiph.backend == :appcontainer
+    assert_predicate sandbox_exit('require "openssl"; require "yaml"; exit!(YAML.load("a: 1") == {"a" => 1} ? 0 : 1)'), :success?
+  end
+
   def test_apply_restricts_current_process
     skip("native sandbox unavailable") unless Saiph.available?
     skip("AppContainer cannot retrofit the current process") if Saiph.backend == :appcontainer

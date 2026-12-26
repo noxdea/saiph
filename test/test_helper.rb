@@ -3,6 +3,7 @@
 ENV["MT_NO_PLUGINS"] = "1"
 gem "minitest", "~> 5.0"
 require "minitest/autorun"
+require "openssl"
 require "rbconfig"
 require "socket"
 require "tempfile"

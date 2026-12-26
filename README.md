@@ -85,7 +85,8 @@ executable name; Saiph never invokes a shell.
 - `read_paths`: existing absolute files or directory trees the child may read.
 - `write_paths`: existing absolute files or directory trees the child may read
   and modify.
-- `network`: whether network access is allowed.
+- `network`: whether network access is allowed. The child can then also read the
+  system files for host name lookup and the CA certificates.
 - `exec`: whether the child may create descendant processes. They can run the
   programs in `read_paths`.
 - `env`: names of environment variables visible to the child. Values may be

@@ -15,6 +15,7 @@ module Saiph
 
       # Symbolic links into /private, on the way to a path as the caller wrote it.
       ROOT_LINKS = ["/etc", "/tmp", "/var"].freeze
+      MACH_O_64 = 0xfeedfacf
       LOAD_DYLIB_COMMANDS = [0xc, 0x80000018, 0x8000001f].freeze
 
       def name = :seatbelt
@@ -43,7 +44,8 @@ module Saiph
       end
 
       def build_profile(policy, command = nil)
-        reads = (BASE_READ_PATHS + linked_libraries + policy.read_paths + policy.write_paths + Array(command&.first)).uniq
+        network = policy.network ? Network.read_paths : []
+        reads = (BASE_READ_PATHS + linked_libraries + network + policy.read_paths + policy.write_paths + Array(command&.first)).uniq
         lines = ["(version 1)", "(deny default)", "(allow sysctl-read)", "(allow process-info*)"]
         lines << rule("file-read*", reads)
         # dyld reads the root directory, and resolving a path looks at every directory above it.
@@ -61,29 +63,38 @@ module Saiph
 
       def parents(paths) = paths.flat_map { |path| Pathname.new(path).ascend.drop(1).map(&:to_s) }.concat(["/", *ROOT_LINKS]).uniq
 
-      # Ruby may link to libraries outside its prefix, such as Homebrew's libgmp, and cannot start without them.
+      # Ruby and its extensions may link to libraries outside its prefix, such as Homebrew's libgmp and libssl.
       def linked_libraries
         @linked_libraries ||= begin
-          system = Fiddle.dlopen("/usr/lib/libSystem.B.dylib")
-          count = Fiddle::Function.new(system["_dyld_image_count"], [], Fiddle::TYPE_INT)
-          header = Fiddle::Function.new(system["_dyld_get_image_header"], [Fiddle::TYPE_INT], Fiddle::TYPE_VOIDP)
-          names = Array.new(count.call) { |index| header.call(index) }.reject(&:null?).flat_map { |image| dependencies(image) }
-          names = names.uniq.reject { |name| BASE_READ_PATHS.any? { |base| name.start_with?("#{base}/") } }
-          names.select { |name| File.absolute_path(name) == name && File.file?(name) }.flat_map { |name| [name, File.realpath(name)] }.uniq.freeze
+          config = RbConfig::CONFIG
+          files = [RbConfig.ruby, File.join(config["libdir"], config["LIBRUBY_SO"].to_s), *Dir[File.join(config["rubyarchdir"], "{,*/,*/*/}*.bundle")]]
+          found = []
+          until (names = files.flat_map { |file| dependencies(file) }.uniq - found).empty?
+            found += names
+            files = names
+          end
+          found.flat_map { |name| [name, File.realpath(name)] }.uniq.freeze
         end
       end
 
-      # The names in the load commands of a mach_header_64.
-      def dependencies(image)
-        commands, size = image[16, 8].unpack("L<2")
-        data = image[32, size]
-        offset = 0
-        Array.new(commands) do
+      # The libraries that a 64-bit Mach-O file loads from outside the paths that are always readable.
+      def dependencies(file)
+        return [] unless File.file?(file)
+
+        data = File.binread(file, 1 << 16).to_s
+        magic, commands, size = data.unpack("L<x12L<2")
+        return [] unless magic == MACH_O_64 && data.bytesize >= size + 32
+
+        offset = 32
+        names = Array.new(commands) do
           command, length, name = data[offset, 12].unpack("L<3")
           entry = data[offset, length]
           offset += length
           entry[name..].unpack1("Z*").force_encoding("UTF-8") if LOAD_DYLIB_COMMANDS.include?(command)
-        end.compact
+        end
+        names.compact.select do |name|
+          File.absolute_path(name) == name && BASE_READ_PATHS.none? { |base| name.start_with?("#{base}/") } && File.file?(name)
+        end
       end
 
       def rule(operation, paths)
@@ -99,6 +110,7 @@ module Saiph
       def quote(value) = JSON.generate(value)
 
       def probe
+        linked_libraries # Found before the fork, so that the profile of the real child can use them too.
         pid = Process.fork do
           STDERR.reopen(File::NULL, "w")
           command = [File.realpath(RbConfig.ruby), "-e", "exit!(0)"]
