@@ -86,7 +86,8 @@ executable name; Saiph never invokes a shell.
 - `write_paths`: existing absolute files or directory trees the child may read
   and modify.
 - `network`: whether network access is allowed.
-- `exec`: whether the child may create descendant processes.
+- `exec`: whether the child may create descendant processes. They can run the
+  programs in `read_paths`.
 - `env`: names of environment variables visible to the child. Values may be
   overridden with `spawn(..., env: {...})`; undeclared names are rejected.
 

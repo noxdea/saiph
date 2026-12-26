@@ -51,10 +51,8 @@ module Saiph
         lines << "(allow file-read-metadata #{parents(reads).map { |path| "(literal #{quote(path)})" }.join(" ")})"
         lines << rule("file-write*", policy.write_paths) unless policy.write_paths.empty?
         lines << "(allow network*)" if policy.network
-        if command
-          lines << "(allow process-exec (literal #{quote(command.first)}))"
-          lines << "(allow process-fork)" if policy.exec
-        elsif policy.exec
+        lines << "(allow process-exec (literal #{quote(command.first)}))" if command
+        if policy.exec
           lines << rule("process-exec", policy.read_paths)
           lines << "(allow process-fork)"
         end

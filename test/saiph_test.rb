@@ -234,6 +234,16 @@ class SaiphTest < Minitest::Test
     assert_predicate sandbox_exit(code, policy(exec: true)), :success?
   end
 
+  def test_declared_executables_can_run_as_child_processes
+    skip("AppContainer path grants are deliberately unavailable") if Saiph.backend == :appcontainer
+    echo = File.realpath("/bin/echo")
+    code = 'exit!(system(ARGV.fetch(0), "ok") ? 0 : 1)'
+
+    assert_predicate sandbox_exit(code, policy(read_paths: [echo], exec: true), echo), :success?
+    refute_predicate sandbox_exit(code, policy(exec: true), echo), :success?
+    refute_predicate sandbox_exit(code, policy(read_paths: [echo]), echo), :success?
+  end
+
   def test_network_can_be_declared
     skip("AppContainer network grants are deliberately unavailable") if Saiph.backend == :appcontainer
     code = 'require "socket"; socket = Socket.new(:INET, :STREAM); socket.close; exit!(0)'
