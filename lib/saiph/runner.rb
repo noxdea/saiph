@@ -14,8 +14,9 @@ module Saiph
       input.close
       values = payload.fetch("policy").values_at("read_paths", "write_paths", "network", "exec", "env")
       policy = Policy.new(*values)
-      implementation = Saiph.send(:require_backend!)
-      raise Unsupported, "sandbox backend changed while starting" unless implementation.name.to_s == requested
+      # The parent has probed the backend. Without it, applying the policy fails and the command never starts.
+      implementation = Saiph.send(:platform)
+      raise Unsupported, "sandbox backend changed while starting" unless implementation&.name.to_s == requested
 
       command = payload.fetch("command")
       ENV.replace(payload.fetch("environment").transform_values { |value| value.unpack1("m0").force_encoding("UTF-8") })

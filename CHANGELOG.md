@@ -9,6 +9,7 @@
 - Let a child on macOS load the extensions of Ruby that link to Homebrew libraries, such as `openssl` and `psych`.
 - Let every child use `/dev/null`, `/dev/zero`, `/dev/random`, and `/dev/urandom`. Programs such as Git could not start without them.
 - On macOS, let `/bin/sh` and programs that link to Homebrew libraries run.
+- Start children in about two thirds of the time, without probing the backend again for each.
 - Start on macOS 26, and with a Ruby that links to libraries outside its installation, such as Homebrew's `libgmp`. `Saiph.available?` was false there.
 - With `exec: true`, let a child that `spawn` starts on macOS run the programs in `read_paths`, as on Linux and with `apply!`.
 - Let a child on macOS resolve the paths it may read, which `require_relative` and `File.realpath` need.
