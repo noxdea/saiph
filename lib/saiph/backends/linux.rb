@@ -55,12 +55,15 @@ module Saiph
       X32_SYSCALLS = 0x40000000
       # io_uring performs file and socket operations that no filter sees. The numbers are the same everywhere.
       IO_URING = [425, 426, 427].freeze
+      # Requests that type into the terminal a child inherits, where the shell would run the text.
+      TIOCSTI = 0x5412
+      TIOCLINUX = 0x541c
 
       SYSTEM_READ_PATHS = ["/lib", "/lib64", "/usr/lib", "/etc/ld.so.cache", RbConfig::CONFIG["prefix"]].freeze
       AUDIT_ARCH = {"x86_64" => 0xc000003e, "aarch64" => 0xc00000b7, "arm64" => 0xc00000b7}.freeze
       SYSCALLS = {
         "x86_64" => {
-          clone: 56, fork: 57, vfork: 58, clone3: 435, ptrace: 101, bpf: 321, perf_event_open: 298,
+          ioctl: 16, clone: 56, fork: 57, vfork: 58, clone3: 435, ptrace: 101, bpf: 321, perf_event_open: 298,
           userfaultfd: 323, kexec_load: 246, finit_module: 313, init_module: 175, delete_module: 176,
           reboot: 169, swapon: 167, swapoff: 168, mount: 165, umount2: 166, pivot_root: 155,
           setns: 308, unshare: 272, keyctl: 250, add_key: 248, request_key: 249,
@@ -70,7 +73,7 @@ module Saiph
           bind: 49, listen: 50, socketpair: 53, accept4: 288, recvmmsg: 299, sendmmsg: 307
         },
         "aarch64" => {
-          clone: 220, clone3: 435, ptrace: 117, bpf: 280, perf_event_open: 241, userfaultfd: 282,
+          ioctl: 29, clone: 220, clone3: 435, ptrace: 117, bpf: 280, perf_event_open: 241, userfaultfd: 282,
           kexec_load: 104, finit_module: 273, init_module: 105, delete_module: 106, reboot: 142,
           swapon: 224, swapoff: 225, mount: 40, umount2: 39, pivot_root: 41, setns: 268,
           unshare: 97, keyctl: 219, add_key: 217, request_key: 218, process_vm_readv: 270,
@@ -174,6 +177,9 @@ module Saiph
         filters = [[BPF_LD_W_ABS, 0, 0, 4], [BPF_JMP_JEQ_K, 1, 0, audit_arch], [BPF_RET_K, 0, 0, SECCOMP_RET_KILL_PROCESS], [BPF_LD_W_ABS, 0, 0, 0],
           # x86-64 kernels can offer every call a second time, under x32 numbers that the list below lacks.
           [BPF_JMP_JGE_K, 0, 1, X32_SYSCALLS], [BPF_RET_K, 0, 0, SECCOMP_RET_ERRNO | EPERM]]
+        # The kernel reads only the lower half of the request.
+        filters.concat([[BPF_JMP_JEQ_K, 0, 5, calls[:ioctl]], [BPF_LD_W_ABS, 0, 0, 24], [BPF_JMP_JEQ_K, 1, 0, TIOCSTI],
+          [BPF_JMP_JEQ_K, 0, 1, TIOCLINUX], [BPF_RET_K, 0, 0, SECCOMP_RET_ERRNO | EPERM], [BPF_LD_W_ABS, 0, 0, 0]])
         unless policy.exec
           if calls[:clone]
             filters.concat([[BPF_JMP_JEQ_K, 0, 4, calls[:clone]], [BPF_LD_W_ABS, 0, 0, 16],

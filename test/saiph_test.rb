@@ -9,6 +9,13 @@ class SaiphTest < Minitest::Test
     assert_equal Saiph.available?, !Saiph.backend.nil?
   end
 
+  # The other tests skip without a backend, which would hide a profile that no Ruby can start with.
+  def test_macos_sandbox_is_available
+    skip("macOS only") unless RUBY_PLATFORM.include?("darwin")
+
+    assert_nil Saiph.unavailable_reason
+  end
+
   def test_policy_is_an_immutable_value
     value = policy(read_paths: [Dir.tmpdir], env: ["PATH"])
 
@@ -196,6 +203,16 @@ class SaiphTest < Minitest::Test
       code = "begin; syscall(#{number}, 2, 1, 0, 0, 0, 0); exit!(1); rescue Errno::EPERM; exit!(0); rescue SystemCallError; exit!(2); end"
 
       assert_predicate sandbox_exit(code, policy(network: true, exec: true)), :success?, "system call #{number}"
+    end
+  end
+
+  def test_linux_terminal_input_is_denied
+    skip("Linux terminal requests") unless Saiph.backend == :seccomp
+    # TIOCSTI, TIOCLINUX, and TIOCGWINSZ, which stays allowed and fails because this is no terminal.
+    {0x5412 => "EPERM", 0x541c => "EPERM", 0x5413 => "ENOTTY"}.each do |request, error|
+      code = "begin; STDIN.ioctl(#{request}, 'x' * 64); exit!(1); rescue Errno::#{error}; exit!(0); end"
+
+      assert_predicate sandbox_exit(code, policy(exec: true)), :success?, "request #{request}"
     end
   end
 

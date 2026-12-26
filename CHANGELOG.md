@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Security: On Linux, deny the `TIOCSTI` and `TIOCLINUX` terminal requests. A child that inherits a terminal could type commands into it.
+- Start on macOS 26, and with a Ruby that links to libraries outside its installation, such as Homebrew's `libgmp`. `Saiph.available?` was false there.
+- Let a child on macOS resolve the paths it may read, which `require_relative` and `File.realpath` need.
+
 ## 0.1.1 - 2026-12-24
 
 - Security: Apply the child's environment only after the sandbox. An allowed `RUBYOPT`, `RUBYLIB`, or loader variable could run code in the unrestricted launcher.
