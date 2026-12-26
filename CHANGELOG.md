@@ -4,6 +4,7 @@
 
 - Security: On Linux, deny the `TIOCSTI` and `TIOCLINUX` terminal requests. A child that inherits a terminal could type commands into it.
 - Start on Linux with Ruby 3.3 and later without root privileges, through `unshare` from util-linux. `Saiph.available?` was always false there.
+- Let a child on Linux run threads without `exec: true`. With Ruby 3.3 and later it could not even end normally.
 - Start on macOS 26, and with a Ruby that links to libraries outside its installation, such as Homebrew's `libgmp`. `Saiph.available?` was false there.
 - With `exec: true`, let a child that `spawn` starts on macOS run the programs in `read_paths`, as on Linux and with `apply!`.
 - Let a child on macOS resolve the paths it may read, which `require_relative` and `File.realpath` need.

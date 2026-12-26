@@ -51,6 +51,7 @@ module Saiph
       SECCOMP_RET_ERRNO = 0x00050000
       SECCOMP_RET_ALLOW = 0x7fff0000
       EPERM = 1
+      ENOSYS = 38
       CLONE_THREAD = 0x00010000
       X32_SYSCALLS = 0x40000000
       # io_uring performs file and socket operations that no filter sees. The numbers are the same everywhere.
@@ -195,7 +196,9 @@ module Saiph
             filters.concat([[BPF_JMP_JEQ_K, 0, 4, calls[:clone]], [BPF_LD_W_ABS, 0, 0, 16],
               [BPF_JMP_JSET_K, 1, 0, CLONE_THREAD], [BPF_RET_K, 0, 0, SECCOMP_RET_ERRNO | EPERM], [BPF_LD_W_ABS, 0, 0, 0]])
           end
-          denied.concat(%i[fork vfork clone3])
+          denied.concat(%i[fork vfork])
+          # The filter cannot read the flags of clone3. Without that call the C library starts threads with clone.
+          filters.concat([[BPF_JMP_JEQ_K, 0, 1, calls[:clone3]], [BPF_RET_K, 0, 0, SECCOMP_RET_ERRNO | ENOSYS]])
         end
         (denied.filter_map { |name| calls[name] }.uniq + IO_URING).each do |number|
           filters << [BPF_JMP_JEQ_K, 0, 1, number]
