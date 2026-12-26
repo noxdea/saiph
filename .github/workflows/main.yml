@@ -29,6 +29,9 @@ jobs:
           ruby-version: ${{ matrix.ruby }}
           bundler: default
           bundler-cache: true
+      # Ubuntu keeps unprivileged processes from creating the namespaces that the sandbox needs.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        if: runner.os == 'Linux'
       - run: bundle exec rake test
       - run: bundle exec rbs -I sig validate
       - run: gem build --strict saiph.gemspec

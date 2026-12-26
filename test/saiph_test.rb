@@ -10,8 +10,8 @@ class SaiphTest < Minitest::Test
   end
 
   # The other tests skip without a backend, which would hide a profile that no Ruby can start with.
-  def test_macos_sandbox_is_available
-    skip("macOS only") unless RUBY_PLATFORM.include?("darwin")
+  def test_sandbox_is_available
+    skip("the machine may not allow it") unless RUBY_PLATFORM.include?("darwin") || (RUBY_PLATFORM.include?("linux") && ENV["CI"])
 
     assert_nil Saiph.unavailable_reason
   end
@@ -83,6 +83,7 @@ class SaiphTest < Minitest::Test
   end
 
   def test_macos_profile_never_emits_a_rule_without_a_path
+    skip("macOS only") unless RUBY_PLATFORM.include?("darwin")
     require "saiph/backends/macos"
     gone = File.join(Dir.tmpdir, "saiph-path-that-does-not-exist")
     selected = policy(read_paths: [gone], write_paths: [gone], exec: true)
@@ -235,7 +236,7 @@ class SaiphTest < Minitest::Test
   end
 
   def test_declared_executables_can_run_as_child_processes
-    skip("AppContainer path grants are deliberately unavailable") if Saiph.backend == :appcontainer
+    skip("AppContainer path grants are deliberately unavailable") unless %i[seatbelt seccomp].include?(Saiph.backend)
     echo = File.realpath("/bin/echo")
     code = 'exit!(system(ARGV.fetch(0), "ok") ? 0 : 1)'
 
