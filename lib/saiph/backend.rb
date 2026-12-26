@@ -31,7 +31,8 @@ module Saiph
           }
         )
         redirects = options.merge(fd => reader, close_others: true, unsetenv_others: true)
-        pid = Process.spawn(launcher_environment, RbConfig.ruby, "-I", File.expand_path("..", __dir__), "-rsaiph/runner", "-e", "Saiph::Runner.run", redirects)
+        prefix = backend.respond_to?(:launcher) ? backend.launcher : []
+        pid = Process.spawn(launcher_environment, *prefix, RbConfig.ruby, "-I", File.expand_path("..", __dir__), "-rsaiph/runner", "-e", "Saiph::Runner.run", redirects)
         reader.close
         writer.write(payload)
         writer.close

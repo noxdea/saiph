@@ -97,7 +97,9 @@ Ruby installation, and system library directories. It does not include the
 home directory or temporary directories.
 
 `Saiph.apply!(policy)` restricts the current process and is irreversible. Use
-`spawn` unless the current process was created solely to become a sandbox.
+`spawn` unless the current process was created solely to become a sandbox. On
+Linux with Ruby 3.3 or later, only root can use it. The kernel lets only a
+process with one thread enter a user namespace, and Ruby always has a second one.
 
 ## Backends
 
@@ -109,7 +111,9 @@ home directory or temporary directories.
 
 Linux reports unavailable unless namespaces, Landlock, and seccomp all work in
 the current environment. This is common in restricted CI containers and is an
-expected reason to skip integration tests.
+expected reason to skip integration tests. Ruby 3.3 and later also need
+`unshare` from util-linux. Ubuntu 24.04 and later block user namespaces for
+unprivileged programs while `kernel.apparmor_restrict_unprivileged_userns` is 1.
 
 `Saiph.unavailable_reason` repeats the probe and returns what stopped it, or
 `nil` when the sandbox works. Use it in logs and bug reports, not in program

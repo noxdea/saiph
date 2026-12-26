@@ -90,10 +90,15 @@ module Saiph
         return @available if defined?(@available_pid) && @available_pid == Process.pid
 
         @available_pid = Process.pid
-        @available = supported_architecture? && landlock_abi.positive? && probe
+        @launcher = []
+        @available = supported_architecture? && landlock_abi.positive? && (probe || probe_launcher)
       rescue StandardError, LoadError
         @available = false
       end
+
+      # The command that starts the launcher in a user namespace. Only a process with one thread can enter
+      # one itself, and Ruby 3.3 and later always run a second thread.
+      def launcher = available? ? @launcher : []
 
       def spawn(command, policy:, **options) = Spawn.call(self, command, policy: policy, **options)
 
@@ -113,8 +118,13 @@ module Saiph
           File.write("/proc/self/setgroups", "deny") if File.exist?("/proc/self/setgroups")
           File.write("/proc/self/uid_map", "0 #{original_uid} 1")
           File.write("/proc/self/gid_map", "0 #{original_gid} 1")
-        elsif unshare.call(flags) != 0
-          system_error("unshare")
+        else
+          error = Fiddle.last_error
+          # A process with the privileges needs no user namespace.
+          unless unshare.call(flags).zero?
+            detail = "unshare (this process has several threads, only spawn can work)" if error == Errno::EINVAL::Errno
+            raise SystemCallError.new(detail || "unshare", error)
+          end
         end
         system_error("mount private namespace") unless mount.call(0, "/", 0, MS_REC | MS_PRIVATE, 0).zero?
       end
@@ -210,6 +220,17 @@ module Saiph
         rescue Exception
           exit!(1)
         end
+        Process.waitpid2(pid).last.success?
+      end
+
+      # Root in a user namespace gets here when that namespace may not create others.
+      def probe_launcher
+        path = ["/usr/bin/unshare", "/bin/unshare"].find { |candidate| File.executable?(candidate) }
+        return false if path.nil? || Process.euid.zero?
+
+        @launcher = [path, "--user", "--map-root-user"].freeze
+        @available = true
+        pid = Spawn.call(self, [File.realpath(RbConfig.ruby), "-e", "exit!(0)"], policy: Policy.new([], [], false, false, []), err: File::NULL)
         Process.waitpid2(pid).last.success?
       end
 

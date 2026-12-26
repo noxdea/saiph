@@ -237,12 +237,13 @@ class SaiphTest < Minitest::Test
 
   def test_declared_executables_can_run_as_child_processes
     skip("AppContainer path grants are deliberately unavailable") unless %i[seatbelt seccomp].include?(Saiph.backend)
-    echo = File.realpath("/bin/echo")
-    code = 'exit!(system(ARGV.fetch(0), "ok") ? 0 : 1)'
+    # Some systems keep echo and other tools below /usr/lib, which every child may use.
+    shell = File.realpath("/bin/dash")
+    code = 'exit!(system(ARGV.fetch(0), "-c", "exit 0") ? 0 : 1)'
 
-    assert_predicate sandbox_exit(code, policy(read_paths: [echo], exec: true), echo), :success?
-    refute_predicate sandbox_exit(code, policy(exec: true), echo), :success?
-    refute_predicate sandbox_exit(code, policy(read_paths: [echo]), echo), :success?
+    assert_predicate sandbox_exit(code, policy(read_paths: [shell], exec: true), shell), :success?
+    refute_predicate sandbox_exit(code, policy(exec: true), shell), :success?
+    refute_predicate sandbox_exit(code, policy(read_paths: [shell]), shell), :success?
   end
 
   def test_network_can_be_declared
@@ -255,6 +256,11 @@ class SaiphTest < Minitest::Test
   def test_apply_restricts_current_process
     skip("native sandbox unavailable") unless Saiph.available?
     skip("AppContainer cannot retrofit the current process") if Saiph.backend == :appcontainer
+    if Saiph.backend == :seccomp && RUBY_VERSION >= "3.3" && !Process.euid.zero?
+      error = assert_raises(SystemCallError) { Saiph.apply!(policy) }
+      assert_match(/several threads/, error.message)
+      return
+    end
 
     Dir.mktmpdir do |directory|
       forbidden = File.join(directory, "secret")
