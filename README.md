@@ -136,6 +136,9 @@ on Windows; AppContainer tokens must be selected at process creation.
 - Linux blocks signal delivery to host processes in addition to ptrace and
   cross-process memory access, and denies `io_uring`, whose operations bypass
   system call filters.
+- On macOS a child can still read the arguments and environment variables of
+  other processes of the same user, with or without `read_paths`. Do not rely on
+  Saiph there to keep secrets that such processes hold in their environment.
 - AppContainer profiles, native handles, pipes, and Landlock descriptors are
   closed on both success and failure.
 
