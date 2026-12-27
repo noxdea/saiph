@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.2 - 2026-12-28
 
 - Security: On Linux, deny the `TIOCSTI` and `TIOCLINUX` terminal requests. A child that inherits a terminal could type commands into it.
 - Start on Linux with Ruby 3.3 and later without root privileges, through `unshare` from util-linux. `Saiph.available?` was always false there.
