@@ -216,7 +216,7 @@ class BackendsTest < Minitest::Test
     capture_subprocess_io do # The system library writes to the error output, too.
       with_methods(backend, build_profile: ->(*) { "(version 1)\n(no-such-rule)" }) { message = assert_raises(Saiph::Error) { backend.apply!(policy) }.message }
     end
-    refute_includes ["", "sandbox_init failed"], message
+    assert_includes message, "no-such-rule"
   end
 
   def test_macos_finds_the_libraries_that_a_program_loads
