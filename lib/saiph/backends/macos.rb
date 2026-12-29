@@ -92,6 +92,8 @@ module Saiph
         return [] unless File.file?(file)
 
         data = File.binread(file, 1 << 16).to_s
+        return [] if data.bytesize < 32
+
         magic, commands, size = data.unpack("L<x12L<2")
         return [] unless magic == MACH_O_64 && data.bytesize >= size + 32
 

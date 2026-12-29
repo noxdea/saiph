@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- On macOS, start a child with `exec: true` when a file in `read_paths` is shorter than 16 bytes. The child ended with status 126 and `x outside of string`.
+- Return the text of `Saiph.unavailable_reason` as valid UTF-8, which failed for other text than ASCII.
+
 ## 0.1.3 - 2026-12-28
 
 Version 0.1.2 was not published.

@@ -63,7 +63,7 @@ module Saiph
         exit!(1)
       end
       writer.close
-      detail = reader.read(4_096).to_s.scrub.strip
+      detail = reader.read(4_096).to_s.dup.force_encoding(Encoding::UTF_8).scrub.strip
       reader.close
       status = Process.wait2(pid).last
       outcome = status.signaled? ? "was killed by SIG#{Signal.signame(status.termsig)}" : "exited with #{status.exitstatus}"
