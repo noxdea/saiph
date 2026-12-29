@@ -39,7 +39,10 @@ class BackendsTest < Minitest::Test
         code, yes, no, operand = program.fetch(position)
         position += 1
         case code
-        when 0x20 then value = data[operand, 4].unpack1("L<")
+        when 0x20
+          raise "unaligned load" unless (operand % 4).zero?
+
+          value = data[operand, 4].unpack1("L<")
         when 0x15 then position += value == operand ? yes : no
         when 0x35 then position += value >= operand ? yes : no
         when 0x45 then position += (value & operand).zero? ? no : yes
@@ -73,6 +76,8 @@ class BackendsTest < Minitest::Test
         assert_equal exec ? :allow : :denied, run.call(calls[:clone], 0x01200011)
         {0x5412 => :denied, 0x541c => :denied, 0x5413 => :allow, 0x5411 => :allow, 0x7_0000_5412 => :denied}.each { |request, result| assert_equal result, run.call(calls[:ioctl], 0, request), request.to_s(16) }
         assert_equal :allow, run.call(1, 0, 0x5412)
+        # A request is not the number of a call.
+        assert_equal :allow, run.call(calls[:ioctl], 0, denied.first)
         [0x40000000, 0x40000029, 0xffffffff].each { |number| assert_equal :denied, run.call(number) }
         assert_equal :kill, run.call(1, arch: 0x40000003)
       end
@@ -129,7 +134,10 @@ class BackendsTest < Minitest::Test
     # With privileges, no user namespace is needed.
     assert_equal [0x50020000, 0x40020000, [0, "/", 0, 0x44000, 0]], enter.call([-1, 0, 0])
     assert_equal [0x10020000, 0x00020000, [0, "/", 0, 0x44000, 0]], enter.call([-1, 0, 0], network: true)
-    assert_match(/unshare/, assert_raises(SystemCallError) { enter.call([-1, -1]) }.message)
+    {Errno::EPERM => /\A[^(]*unshare\z/, Errno::EINVAL => /only spawn can work/}.each do |error, message|
+      Fiddle.last_error = error::Errno
+      assert_match(message, assert_raises(error) { enter.call([-1, -1]) }.message)
+    end
     assert_match(/mount private namespace/, assert_raises(SystemCallError) { enter.call([-1, 0, -1]) }.message)
     with_methods(linux, host_cpu: -> { "x86_64" }, prctl: -> { failing }) { assert_match(/PR_SET_SECCOMP/, assert_raises(SystemCallError) { linux.apply_seccomp(policy) }.message) }
     with_methods(linux, landlock_abi: -> { 3 }, landlock_create: failing) { assert_match(/landlock_create_ruleset/, assert_raises(SystemCallError) { linux.apply_landlock(policy, nil) }.message) }
@@ -182,6 +190,15 @@ class BackendsTest < Minitest::Test
       %w[/etc /tmp /var].each { |link| assert_includes granted(plain, "file-read-metadata"), [:literal, link] }
       assert_equal [[:literal, "/"]], granted(plain, "file-read-data")
 
+      backend.linked_libraries.each { |path| assert_includes granted(plain, "file-read*"), [:literal, path] }
+      assert_includes granted(plain, "file-read*"), [File.directory?("/private/var/select/sh") ? :subpath : :literal, "/private/var/select/sh"]
+      library = File.join(directory, "library")
+      File.write(library, "")
+      with_methods(backend, dependencies: ->(path) { path == file ? [library] : [] }) do
+        refute_includes own.call(granted(profile.call, "file-read*")).map(&:last), File.realpath(library)
+        assert_includes own.call(granted(profile.call(exec: true), "file-read*")).map(&:last), File.realpath(library)
+      end
+
       children = profile.call(exec: true)
       assert_equal [[:literal, tool], [:subpath, folder], [:literal, file]], granted(children, "process-exec")
       assert_includes children.lines(chomp: true), "(allow process-fork)"
@@ -191,6 +208,15 @@ class BackendsTest < Minitest::Test
       shell = File.realpath("/private/var/select/sh")
       assert_equal [[:literal, "/bin/sh"], [:literal, shell]], granted(backend.build_profile(policy, ["/bin/sh", "-c", "exit"]), "process-exec")
     end
+  end
+
+  def test_macos_reports_why_a_profile_was_refused
+    backend = macos
+    message = nil
+    capture_subprocess_io do # The system library writes to the error output, too.
+      with_methods(backend, build_profile: ->(*) { "(version 1)\n(no-such-rule)" }) { message = assert_raises(Saiph::Error) { backend.apply!(policy) }.message }
+    end
+    refute_includes ["", "sandbox_init failed"], message
   end
 
   def test_macos_finds_the_libraries_that_a_program_loads

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "fcntl"
 require "json"
 require "saiph/backend"
 require "saiph/runner"
@@ -190,6 +191,19 @@ class LauncherTest < Minitest::Test
     ENV.delete("SAIPH_HOST")
   end
 
+  def test_keeps_other_descriptors_from_the_launcher
+    skip("Process.spawn cannot pass descriptor 3 on Windows") if Gem.win_platform?
+    File.open(__FILE__) do |file|
+      inherited = IO.for_fd(file.fcntl(Fcntl::F_DUPFD, 200)) # Other programs open files without the flag that closes them.
+      inherited.close_on_exec = false
+      code = "begin; IO.for_fd(#{inherited.fileno}); exit!(1); rescue Errno::EBADF; IO.for_fd(3).read; exit!(7); end"
+      pid = Saiph::Backends::Spawn.call(Backend.new(launcher: [RbConfig.ruby, "-e", code, "--"]), ["x"], policy: policy)
+      assert_equal 7, wait_for(pid).exitstatus
+    ensure
+      inherited&.close
+    end
+  end
+
   def test_refuses_variables_that_the_policy_does_not_name
     call = ->(variables) { Saiph::Backends::Spawn.call(Backend.new, ["x"], policy: policy(env: ["A"]), env: variables) }
     assert_equal "environment variable is not allowed: B", assert_raises(ArgumentError) { call.call("A" => "1", "B" => "2") }.message
@@ -204,8 +218,8 @@ class LauncherTest < Minitest::Test
     before = open_pipes.call
     assert_raises(SystemCallError) { Saiph::Backends::Spawn.call(Backend.new(launcher: ["/missing/launcher"]), ["x"], policy: policy) }
     assert_equal before, open_pipes.call
-    # The launcher ends without reading more than a pipe holds.
-    assert_raises(Errno::EPIPE) { Saiph::Backends::Spawn.call(Backend.new(launcher: [RbConfig.ruby, "-e", "exit!", "--"]), ["x" * 1_000_000], policy: policy) }
+    # The launcher stops reading and goes on.
+    assert_raises(Errno::EPIPE) { Saiph::Backends::Spawn.call(Backend.new(launcher: [RbConfig.ruby, "-e", "IO.for_fd(3).close; sleep", "--"]), ["x" * 1_000_000], policy: policy) }
     assert_equal before, open_pipes.call
     assert_raises(Errno::ECHILD) { Process.wait(-1, Process::WNOHANG) }
   end
